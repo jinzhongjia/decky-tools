@@ -4,6 +4,7 @@ import os
 import stat
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -25,7 +26,7 @@ def view(w, n):
     data = {{"range": w, "ranges": [120, 1800], "capacity": w // (1 if w == 120 else 10), "current": {{"cpu_pct": n}},
              "series": {{"cpu": [n]}}, "power_stats": None}}
     out('{{"type":"view","data":' + json.dumps(data, separators=(",", ":")) + "}}")
-n, live, buf = 0, None, b""
+n, live, buf, ipn = 0, None, b"", 1
 while True:
     r, _, _ = select.select([0], [], [], 0.05)
     lines = []
@@ -43,7 +44,8 @@ while True:
             live = int(cmd.split()[1])
             view(live, n)
         elif cmd == "info":
-            out(json.dumps({{"type": "info", "data": {{"ip": "10.0.0.2", "hostname": "deck"}}}}))
+            ipn += 1
+            out(json.dumps({{"type": "info", "data": {{"ip": "10.0.0." + str(ipn), "hostname": "deck"}}}}))
         elif cmd:
             out(json.dumps({{"type": "error", "code": "unknown_command"}}))
     n += 1
@@ -95,6 +97,9 @@ class MonitorTest(unittest.IsolatedAsyncioTestCase):
 
     def views(self):
         return [e["data"] for e in self.events if e["tool"] == "monitor" and e["type"] == "view"]
+
+    def infos(self):
+        return [e["data"] for e in self.events if e["tool"] == "monitor" and e["type"] == "info"]
 
     async def eventually(self, cond, what):
         for _ in range(150):
@@ -164,6 +169,29 @@ class MonitorTest(unittest.IsolatedAsyncioTestCase):
         await self.start()
         res = await self.app.call("monitor", "refresh_info")
         self.assertEqual(res["data"]["hostname"], "deck")
+
+    async def test_watch_reopen_refreshes_info(self):
+        await self.start()
+        await self.app.call("monitor", "watch")
+        await self.eventually(lambda: len(self.infos()) >= 1, "no info event")
+        first = self.infos()[0]["ip"]
+        # 面板重开(snapshot watch)应重新查询系统信息,拿到变化后的 IP
+        await self.app.call("monitor", "watch")
+        await self.eventually(lambda: len(self.infos()) >= 2, "info not reloaded on reopen")
+        self.assertNotEqual(self.infos()[-1]["ip"], first)
+
+    async def test_heartbeat_only_reloads_stale_info(self):
+        await self.start()
+        await self.app.call("monitor", "watch")
+        await self.eventually(lambda: len(self.infos()) >= 1, "no info event")
+        # 缓存未过期:续租心跳不重复查询
+        await self.app.call("monitor", "watch", {"snapshot": False})
+        await asyncio.sleep(0.3)
+        self.assertEqual(len(self.infos()), 1)
+        # 缓存过期后心跳顺带刷新(按当前 monotonic 回拨,兼容刚启动的 CI 机器)
+        self.tool._info_at = time.monotonic() - 3600
+        await self.app.call("monitor", "watch", {"snapshot": False})
+        await self.eventually(lambda: len(self.infos()) >= 2, "stale info not reloaded on heartbeat")
 
 
 class NotifierTest(unittest.IsolatedAsyncioTestCase):

@@ -21,6 +21,7 @@ DEFAULT_RANGE = 120
 _REPLY_TIMEOUT = 3
 _MAX_BACKOFF = 60
 _STABLE_SECONDS = 60
+INFO_TTL_SECONDS = 60  # 系统信息(含 IP)的最长缓存:面板开着时心跳过期后顺带刷新一次
 # 快照行的固定开头,与 backend/src/view.zig 的 view_prefix 一致
 VIEW_PREFIX = b'{"type":"view","data":'
 _RANGE_PREFIX = VIEW_PREFIX + b'{"range":'
@@ -48,6 +49,7 @@ class MonitorTool(Tool):
         self._view_range: int | None = None
         self._live: int | None = None  # 子进程正在推送的时间范围
         self._info: dict[str, Any] | None = None
+        self._info_at: float | None = None  # _info 的加载时刻(monotonic),判缓存是否过期
         self._info_future: asyncio.Future | None = None
         self._view_waiters: list[tuple[int, asyncio.Future]] = []
         self._lease: asyncio.TimerHandle | None = None
@@ -74,7 +76,8 @@ class MonitorTool(Tool):
             raise ToolError(UNAVAILABLE, "monitor not running")
         if self._live != self._range():
             await self._go_live(self._range())
-        if self._info is None:
+        # 重开面板必刷新系统信息(IP 可能已变),结果经 info 事件到达;开着时只在过期后刷新
+        if snapshot or self._info is None or time.monotonic() - (self._info_at or 0) > INFO_TTL_SECONDS:
             asyncio.create_task(self._load_info())
         return self._snapshot() if snapshot else {"view": None, "info": None}
 
@@ -178,7 +181,7 @@ class MonitorTool(Tool):
     async def _on_message(self, msg: dict[str, Any]) -> None:
         kind, data = msg.get("type"), msg.get("data")
         if kind == "info" and isinstance(data, dict):
-            self._info = data
+            self._info, self._info_at = data, time.monotonic()
             if self._info_future and not self._info_future.done():
                 self._info_future.set_result(None)
             await self.ctx.emit("info", data)
@@ -199,6 +202,7 @@ class MonitorTool(Tool):
                 continue
             started = time.monotonic()
             self._live = None
+            self._info, self._info_at = None, None  # 旧进程的信息作废,下次 watch 重新查询
             if self._lease is not None:  # 有人正在看:新进程恢复推送
                 asyncio.create_task(self._go_live(self._range()))
             await self._child.wait()
