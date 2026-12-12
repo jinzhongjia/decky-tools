@@ -50,12 +50,12 @@ jobs:
         run: pnpm build
 
   zig:
-    name: Zig backend (0.17.0)
+    name: Zig backend (0.17.1)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      ZIG_VERSION: "0.17.0"
-      ZIG_SHA256: "1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026"
+      ZIG_VERSION: "0.17.1"
+      ZIG_SHA256: "3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
