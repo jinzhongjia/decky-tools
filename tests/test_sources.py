@@ -28,6 +28,21 @@ class PickAssetTest(unittest.TestCase):
         self.assertEqual(self.pick("proton-cachyos", names, True), names[2])
         self.assertEqual(self.pick("proton-cachyos", names, False), names[1])
 
+    def test_cachyos_current_release_names(self):
+        # 2026 年实际发布命名:stable 为日期版 -slr 包,nightly 另有 -llvm 变体(不应被选中)
+        stable = ["proton-cachyos-11.0-20261015-slr-arm64.tar.xz",
+                  "proton-cachyos-11.0-20261015-slr-x86_64.tar.xz",
+                  "proton-cachyos-11.0-20261015-slr-x86_64_v3.tar.xz"]
+        self.assertEqual(self.pick("proton-cachyos", stable, True), stable[2])
+        self.assertEqual(self.pick("proton-cachyos", stable, False), stable[1])
+        nightly = ["proton-cachyos-11.0-20261203-base-243-g06fe69db-arm64.tar.xz",
+                   "proton-cachyos-11.0-20261203-base-243-g06fe69db-x86_64-llvm.tar.xz",
+                   "proton-cachyos-11.0-20261203-base-243-g06fe69db-x86_64.tar.xz",
+                   "proton-cachyos-11.0-20261203-base-243-g06fe69db-x86_64_v3-llvm.tar.xz",
+                   "proton-cachyos-11.0-20261203-base-243-g06fe69db-x86_64_v3.tar.xz"]
+        self.assertEqual(self.pick("proton-cachyos", nightly, True), nightly[4])
+        self.assertEqual(self.pick("proton-cachyos", nightly, False), nightly[2])
+
 
 class ParseReleasesTest(unittest.TestCase):
     def test_parse(self):
